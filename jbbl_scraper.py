@@ -41,27 +41,62 @@ CONFIG_PATH = Path("config.json")
 # dynamisch aktualisierter Key (Key-Rotation der Liga abfangen)
 _current_key: str | None = None
 
+SITE_URL = "https://www.nbbl-basketball.de/jbbl"
+
+
+def _extract_jbbl_key(text: str) -> str | None:
+    """Sucht einen JBBL-API-Key in HTML/JS-Text (mehrere mögliche Formate)."""
+    # kanonisches Format: apiKeys:{NBBL:"…",JBBL:"…"}
+    m = re.search(r'apiKeys\s*:\s*\{[^}]*?JBBL\s*:\s*["\']([0-9a-f]{32})["\']', text)
+    if m:
+        return m.group(1)
+    # Fallback: irgendein 32-Hex-Key in Verbindung mit apiKeys/apiKey in der Nähe
+    for m in re.finditer(r'["\']([0-9a-f]{32})["\']', text):
+        ctx = text[max(0, m.start() - 200):m.end() + 200]
+        if re.search(r'api[-_]?key|JBBL', ctx, re.IGNORECASE):
+            return m.group(1)
+    return None
+
 
 def get_api_key() -> str:
     """Liefert den aktuellen JBBL-API-Key.
 
     Die Liga rotiert die öffentlichen API-Keys gelegentlich. Der aktuelle
-    Key steht immer im HTML der Website (Nuxt-Konfiguration). Wir holen
-    ihn von dort und nutzen den eingebauten nur als Fallback.
+    Key steht im Frontend der Website — im HTML (Nuxt-Konfiguration)
+    und/oder im Entry-JS-Bundle. Wir holen ihn von dort und nutzen den
+    eingebauten Key nur als Fallback. Diagnose wird immer ausgegeben,
+    damit Workflow-Logs das Problem sofort zeigen.
     """
     global _current_key
     if _current_key:
         return _current_key
+
+    ua = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+
+    # 1) Versuch: HTML der Website
     try:
-        r = requests.get("https://www.nbbl-basketball.de/jbbl",
-                         headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT)
-        m = re.search(r'apiKeys:\{NBBL:"([0-9a-f]{32})",JBBL:"([0-9a-f]{32})"\}', r.text)
-        if m:
-            _current_key = m.group(2)
-            print(f"Aktueller JBBL-Key von der Website übernommen: {_current_key[:8]}…")
+        r = requests.get(SITE_URL, headers=ua, timeout=TIMEOUT)
+        print(f"[key] Website-Status: {r.status_code}, Länge {len(r.text)}")
+        key = _extract_jbbl_key(r.text)
+        if key:
+            _current_key = key
+            print(f"[key] JBBL-Key aus HTML übernommen: {key[:8]}…")
             return _current_key
+        # 2) Versuch: Entry-JS-Bundle (Nuxt-Konfiguration kann dort liegen)
+        for js in re.findall(r'/_nuxt/[\w.-]+\.js', r.text)[:6]:
+            try:
+                jr = requests.get(f"https://www.nbbl-basketball.de{js}", headers=ua, timeout=TIMEOUT)
+                key = _extract_jbbl_key(jr.text)
+                if key:
+                    _current_key = key
+                    print(f"[key] JBBL-Key aus {js} übernommen: {key[:8]}…")
+                    return _current_key
+            except requests.RequestException:
+                continue
+        print("[key] Kein Key im HTML/JS gefunden — nutze Fallback-Key.")
     except requests.RequestException as e:
-        print(f"Website nicht erreichbar ({type(e).__name__}) — nutze Fallback-Key.")
+        print(f"[key] Website nicht erreichbar ({type(e).__name__}) — nutze Fallback-Key.")
     _current_key = API_KEY_JBBL
     return _current_key
 
