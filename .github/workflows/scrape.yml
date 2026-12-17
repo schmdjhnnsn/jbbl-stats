@@ -28,14 +28,16 @@ jobs:
 
       - name: Aktuellen API-Key per echtem Browser ermitteln
         run: |
-          KEY=$(python fetch_api_key.py 2>>key-diagnose.log)
+          # || true verhindert, dass set -e die Diagnose verhindert
+          KEY=$(python fetch_api_key.py 2>key-diagnose.log || true)
+          echo "=== Browser-Diagnose ==="
+          cat key-diagnose.log
+          echo "========================"
           if [ -z "$KEY" ]; then
-            echo "Key-Extraktion fehlgeschlagen — Diagnose:"
-            cat key-diagnose.log
+            echo "Key-Extraktion fehlgeschlagen."
             exit 1
           fi
           echo "JBBL_API_KEY=$KEY" >> "$GITHUB_ENV"
-          cat key-diagnose.log
 
       - name: Scraper ausführen
         env:
