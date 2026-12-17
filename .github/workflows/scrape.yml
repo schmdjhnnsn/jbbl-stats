@@ -1,0 +1,39 @@
+name: JBBL Scraper
+
+on:
+  schedule:
+    # Jeden Montag 09:00 UTC (= 10:00 MEZ), nach den Wochenend-Spieltagen
+    - cron: "0 9 * * 1"
+  workflow_dispatch: {}  # manueller Start über GitHub-Oberfläche möglich
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: Scraper ausführen
+        run: python jbbl_scraper.py run
+
+      - name: Änderungen committen
+        run: |
+          git config user.name "jbbl-bot"
+          git config user.email "actions@github.com"
+          git add data/ archive/
+          if git diff --cached --quiet; then
+            echo "Keine neuen Daten."
+          else
+            git commit -m "JBBL-Daten aktualisiert ($(date -u +%F))"
+            git push
+          fi
