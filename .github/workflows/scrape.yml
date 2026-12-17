@@ -21,11 +21,25 @@ jobs:
           cache: pip
 
       - name: Abhängigkeiten installieren
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Aktuellen API-Key per echtem Browser ermitteln
+        run: |
+          KEY=$(python fetch_api_key.py 2>>key-diagnose.log)
+          if [ -z "$KEY" ]; then
+            echo "Key-Extraktion fehlgeschlagen — Diagnose:"
+            cat key-diagnose.log
+            exit 1
+          fi
+          echo "JBBL_API_KEY=$KEY" >> "$GITHUB_ENV"
+          cat key-diagnose.log
 
       - name: Scraper ausführen
         env:
-          JBBL_API_KEY: ${{ secrets.JBBL_API_KEY }}
+          JBBL_API_KEY: ${{ env.JBBL_API_KEY }}
         run: python jbbl_scraper.py run
 
       - name: Änderungen committen
