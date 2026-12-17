@@ -23,6 +23,7 @@ Verwendung:
 import argparse
 import csv
 import json
+import os
 import re
 import sys
 import time
@@ -32,7 +33,11 @@ from pathlib import Path
 import requests
 
 API_BASE = "https://api.bbl.scb.world/v2"
-API_KEY_JBBL = "81e03c389456a1d3441cd89ce9703d88"  # Fallback: alter Key
+# API-Key: vorzugsweise aus der Umgebungsvariable JBBL_API_KEY
+# (GitHub Secret, vom Nutzer selbst aus seinem Browser kopiert —
+#  DevTools → Network → Request an api.bbl.scb.world → Header x-api-key).
+# Der eingebaute Wert ist nur ein Fallback und ist evtl. von der Liga rotiert.
+API_KEY_JBBL = os.environ.get("JBBL_API_KEY", "81e03c389456a1d3441cd89ce9703d88")
 ARCHIVE_DIR = Path("archive")
 EXPORT_DIR = Path("data")
 TIMEOUT = 20
@@ -41,28 +46,18 @@ CONFIG_PATH = Path("config.json")
 # dynamisch aktualisierter Key (Key-Rotation der Liga abfangen)
 _current_key: str | None = None
 
-
 def get_api_key() -> str:
-    """Liefert den aktuellen JBBL-API-Key.
+    """Liefert den JBBL-API-Key.
 
-    Die Liga rotiert die öffentlichen API-Keys gelegentlich. Der aktuelle
-    Key steht immer im HTML der Website (Nuxt-Konfiguration). Wir holen
-    ihn von dort und nutzen den eingebauten nur als Fallback.
+    Quelle der Wahrheit ist die Umgebungsvariable JBBL_API_KEY
+    (wird als GitHub Secret hinterlegt und vom Nutzer aus seinem
+    eigenen Browser über DevTools kopiert). Damit respektieren wir die
+    Key-Rotation der Liga, ohne Keys automatisiert zu extrahieren.
     """
     global _current_key
-    if _current_key:
-        return _current_key
-    try:
-        r = requests.get("https://www.nbbl-basketball.de/jbbl",
-                         headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT)
-        m = re.search(r'apiKeys:\{NBBL:"([0-9a-f]{32})",JBBL:"([0-9a-f]{32})"\}', r.text)
-        if m:
-            _current_key = m.group(2)
-            print(f"Aktueller JBBL-Key von der Website übernommen: {_current_key[:8]}…")
-            return _current_key
-    except requests.RequestException as e:
-        print(f"Website nicht erreichbar ({type(e).__name__}) — nutze Fallback-Key.")
     _current_key = API_KEY_JBBL
+    if not os.environ.get("JBBL_API_KEY"):
+        print("[key] Hinweis: JBBL_API_KEY nicht gesetzt — nutze Fallback-Key.")
     return _current_key
 
 
@@ -269,7 +264,7 @@ def cmd_team(args):
         if s:
             roster_stats.append((p, s))
         export_player_csv(p, ps, lookup, EXPORT_DIR)
-        time.sleep(0.2)
+        time.sleep(2)
     p = export_roster_csv(team, roster_stats, EXPORT_DIR, args.team)
     print(f"Export: {EXPORT_DIR}/  ({len(roster_stats)} Spieler mit Statistiken)")
 
