@@ -24,6 +24,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Scraper ausführen
+        env:
+          JBBL_API_KEY: ${{ secrets.JBBL_API_KEY }}
         run: python jbbl_scraper.py run
 
       - name: Änderungen committen
