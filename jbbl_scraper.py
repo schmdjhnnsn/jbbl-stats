@@ -23,6 +23,7 @@ Verwendung:
 import argparse
 import csv
 import json
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -31,12 +32,42 @@ from pathlib import Path
 import requests
 
 API_BASE = "https://api.bbl.scb.world/v2"
-API_KEY_JBBL = "81e03c389456a1d3441cd89ce9703d88"  # öffentlicher Key der JBBL-Website
-HEADERS = {"x-api-key": API_KEY_JBBL, "User-Agent": "Mozilla/5.0"}
+API_KEY_JBBL = "81e03c389456a1d3441cd89ce9703d88"  # Fallback: alter Key
 ARCHIVE_DIR = Path("archive")
 EXPORT_DIR = Path("data")
 TIMEOUT = 20
 CONFIG_PATH = Path("config.json")
+
+# dynamisch aktualisierter Key (Key-Rotation der Liga abfangen)
+_current_key: str | None = None
+
+
+def get_api_key() -> str:
+    """Liefert den aktuellen JBBL-API-Key.
+
+    Die Liga rotiert die öffentlichen API-Keys gelegentlich. Der aktuelle
+    Key steht immer im HTML der Website (Nuxt-Konfiguration). Wir holen
+    ihn von dort und nutzen den eingebauten nur als Fallback.
+    """
+    global _current_key
+    if _current_key:
+        return _current_key
+    try:
+        r = requests.get("https://www.nbbl-basketball.de/jbbl",
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT)
+        m = re.search(r'apiKeys:\{NBBL:"([0-9a-f]{32})",JBBL:"([0-9a-f]{32})"\}', r.text)
+        if m:
+            _current_key = m.group(2)
+            print(f"Aktueller JBBL-Key von der Website übernommen: {_current_key[:8]}…")
+            return _current_key
+    except requests.RequestException as e:
+        print(f"Website nicht erreichbar ({type(e).__name__}) — nutze Fallback-Key.")
+    _current_key = API_KEY_JBBL
+    return _current_key
+
+
+def api_headers() -> dict:
+    return {"x-api-key": get_api_key(), "User-Agent": "Mozilla/5.0"}
 
 
 def load_config() -> dict:
@@ -48,7 +79,7 @@ def load_config() -> dict:
 # ------------------------------------------------------------------ API
 
 def api_get(path: str, params: dict | None = None):
-    r = requests.get(f"{API_BASE}{path}", headers=HEADERS, params=params, timeout=TIMEOUT)
+    r = requests.get(f"{API_BASE}{path}", headers=api_headers(), params=params, timeout=TIMEOUT)
     if r.status_code == 401:
         print(f"API-Zugang verweigert (401) bei {path} — Key oder IP blockiert.", file=sys.stderr)
         sys.exit(2)
